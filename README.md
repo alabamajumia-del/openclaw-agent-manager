@@ -1,13 +1,13 @@
 # OpenClaw Agent Manager
 
-自动化创建 OpenClaw Agent 并绑定到飞书群组的工具。
+🛠️ 自动化创建 OpenClaw Agent 并绑定到飞书群组的工具。
 
 ## 功能特性
 
 - ✅ 自动创建 Agent 目录结构
-- ✅ 生成 models.json 配置
+- ✅ 生成 models.json 配置（GLM-5）
 - ✅ 添加 Agent 到 agents.list
-- ✅ 创建飞书群组 binding
+- ✅ 创建飞书群组 binding（使用 peer 字段）
 - ✅ 自动更新 groupAllowFrom 白名单
 - ✅ 配置验证和 Gateway 重启
 - ✅ 批量操作支持
@@ -18,11 +18,12 @@
 # 克隆仓库
 git clone https://github.com/alabamajumia-del/openclaw-agent-manager.git
 
-# 或直接使用
-cp -r openclaw-agent-manager/scripts ~/.openclaw/skills/openclaw-agent-manager/
+# 安装到本地 OpenClaw
+mkdir -p ~/.openclaw/skills/openclaw-agent-manager
+cp -r openclaw-agent-manager/* ~/.openclaw/skills/openclaw-agent-manager/
 ```
 
-## 使用方法
+## 快速开始
 
 ### 基本语法
 
@@ -48,7 +49,7 @@ python3 create_agent.py my-agent 我的助手 oc_xxx
 # 指定模型
 python3 create_agent.py analyst 分析助手 oc_yyy glm-5
 
-# 批量创建
+# 批量创建多个 Agent
 python3 create_agent.py collector 数据收集 oc_zzz glm-5
 python3 create_agent.py reporter 报告生成 oc_aaa glm-5
 ```
@@ -64,13 +65,13 @@ python3 create_agent.py reporter 报告生成 oc_aaa glm-5
 │    agents/<agent_id>/{agent/,sessions/}             │
 ├─────────────────────────────────────────────────────┤
 │ 3. 生成 models.json                                 │
-│    配置 GLM-5 模型                                  │
+│    配置 GLM-5 模型（peer.kind=group）               │
 ├─────────────────────────────────────────────────────┤
 │ 4. 添加到 agents.list                              │
 │    id, name, agentDir, model                       │
 ├─────────────────────────────────────────────────────┤
 │ 5. 创建 binding                                    │
-│    agentId + match (feishu, accountId)             │
+│    agentId + match (feishu, peer.group)            │
 ├─────────────────────────────────────────────────────┤
 │ 6. 更新 groupAllowFrom                            │
 │    自动合并，不覆盖现有群组                          │
@@ -79,39 +80,101 @@ python3 create_agent.py reporter 报告生成 oc_aaa glm-5
 │    openclaw doctor --fix                          │
 ├─────────────────────────────────────────────────────┤
 │ 8. 重启 Gateway                                   │
-│    openclaw gateway restart                       │
+│    systemctl --user restart openclaw-gateway       │
 └─────────────────────────────────────────────────────┘
+```
+
+## 配置说明
+
+### Binding 路由
+
+OpenClaw 通过 binding 决定哪个 Agent 处理消息：
+
+```json
+{
+  "type": "route",
+  "agentId": "my-agent",
+  "match": {
+    "channel": "feishu",
+    "peer": {
+      "kind": "group",
+      "id": "oc_xxx"
+    }
+  }
+}
+```
+
+**⚠️ 重要：群组必须使用 `peer` 字段**
+
+| 消息类型 | 正确配置 | 错误配置 |
+|---------|---------|---------|
+| 群组 | `peer.kind="group"` + `peer.id` | `accountId` |
+| 私聊 | `accountId` | - |
+
+### groupAllowFrom 白名单
+
+飞书群组需要在白名单中才能被处理：
+
+```json
+{
+  "channels": {
+    "feishu": {
+      "groupPolicy": "allowlist",
+      "groupAllowFrom": ["oc_xxx", "oc_yyy"]
+    }
+  }
+}
 ```
 
 ## 验证配置
 
+创建完成后，运行以下命令验证：
+
 ```bash
-# 检查 bindings
-openclaw config get bindings | grep <agent_id>
+# 1. 检查 Gateway 状态
+systemctl --user status openclaw-gateway
 
-# 检查 groupAllowFrom
-openclaw config get channels.feishu.groupAllowFrom
+# 2. 检查 bindings
+cat ~/.openclaw/openclaw.json | python3 -c "import json,sys; d=json.load(sys.stdin); [print(b['agentId'], '->', b['match']) for b in d.get('bindings',[])]"
 
-# 检查 Gateway 状态
-openclaw gateway status
+# 3. 检查日志
+journalctl --user -u openclaw-gateway -f
+
+# 4. 测试 Agent
+# 在飞书群组中 @mention Agent 名称测试
 ```
 
-## 注意事项
+## 故障排查
 
-### ⚠️ 关键配置
+### Agent 无法响应消息
 
-1. **bindings** - 路由配置，决定哪个 Agent 处理
-2. **groupAllowFrom** - 白名单，允许哪些群组的消息进入
+1. **检查 binding 配置**
+   ```bash
+   cat ~/.openclaw/openclaw.json | grep -A5 "agentId"
+   ```
 
-两者缺一不可！
+2. **检查 groupAllowFrom**
+   ```bash
+   cat ~/.openclaw/openclaw.json | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('channels',{}).get('feishu',{}).get('groupAllowFrom',[]))"
+   ```
 
-### 常见问题
+3. **检查飞书 Bot 是否在群组中**
+   - 打开飞书群组 → 设置 → 群机器人
+   - 确认 Bot 已添加
 
-**Q: Agent 创建成功但无法响应？**
-A: 检查 `groupAllowFrom` 是否包含该群组 ID
+4. **重启 Gateway**
+   ```bash
+   systemctl --user restart openclaw-gateway
+   ```
 
-**Q: 配置文件损坏？**
-A: 从 `~/.openclaw/backups/` 恢复备份
+### 配置文件损坏
+
+从备份恢复：
+```bash
+ls ~/.openclaw/backups/
+cp ~/.openclaw/backups/openclaw.json.backup.xxx ~/.openclaw/openclaw.json
+systemctl --user restart openclaw-gateway
+```
 
 ## 项目结构
 
@@ -122,6 +185,12 @@ openclaw-agent-manager/
 └── scripts/
     └── create_agent.py # Agent 创建脚本
 ```
+
+## 相关文档
+
+- [OpenClaw 文档](https://docs.openclaw.ai)
+- [飞书 Channel 配置](https://docs.openclaw.ai/channels/feishu)
+- [Channel Routing](https://docs.openclaw.ai/channels/channel-routing)
 
 ## License
 
