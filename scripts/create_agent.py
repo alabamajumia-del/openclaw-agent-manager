@@ -97,7 +97,10 @@ def add_agent_to_list(config, agent_id, agent_name, agent_dir, model="zai/glm-5"
     return True
 
 def add_binding(config, agent_id, group_id):
-    """添加 binding"""
+    """添加 binding
+    
+    注意：群组必须使用 peer 字段，不能使用 accountId
+    """
     bindings = config.get("bindings", [])
     
     # 检查是否已存在
@@ -105,12 +108,16 @@ def add_binding(config, agent_id, group_id):
         print(f"⚠️ Agent '{agent_id}' 的 binding 已存在")
         return False
     
+    # 群组使用 peer 字段
     bindings.append({
         "type": "route",
         "agentId": agent_id,
         "match": {
             "channel": "feishu",
-            "accountId": group_id
+            "peer": {
+                "kind": "group",
+                "id": group_id
+            }
         }
     })
     

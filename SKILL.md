@@ -61,7 +61,7 @@ python3 create_agent.py analyst-agent 分析助手 oc_yyy glm-5
 │    "id", "name", "agentDir", "model"       │
 ├─────────────────────────────────────────────┤
 │ 5. 创建 binding                             │
-│    agentId + match (feishu, accountId)      │
+│    agentId + match (feishu, peer.group)     │
 ├─────────────────────────────────────────────┤
 │ 6. 更新 groupAllowFrom                     │
 │    自动合并，不覆盖现有群组                   │
@@ -76,7 +76,7 @@ python3 create_agent.py analyst-agent 分析助手 oc_yyy glm-5
 
 ## 注意事项
 
-### ⚠️ 关键教训
+### ⚠️ 关键教训（2026-03-23 更新）
 
 1. **必须同时配置两层**:
    - `bindings` - 路由配置
@@ -91,7 +91,17 @@ python3 create_agent.py analyst-agent 分析助手 oc_yyy glm-5
    group_allow_from.append(new_group)
    ```
 
-3. **使用 accountId 字段**，不是 groupId
+3. **群组必须使用 `peer` 字段，私聊使用 `accountId`**:
+   ```python
+   # ✅ 群组（正确）
+   "match": {
+       "channel": "feishu",
+       "peer": {"kind": "group", "id": "oc_xxx"}
+   }
+   
+   # ❌ 错误：群组使用 accountId
+   "match": {"channel": "feishu", "accountId": "oc_xxx"}
+   ```
 
 ### 验证命令
 
